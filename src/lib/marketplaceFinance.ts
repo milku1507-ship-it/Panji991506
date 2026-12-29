@@ -5,6 +5,7 @@ export type Platform = 'shopee' | 'tiktok' | 'lazada';
 export interface HppHistoryEntry { sku: string; platform: Platform | 'semua'; hpp: number; berlakuSejak: string; /* ISO datetime, '' = sejak awal */ sumber: 'manual' | 'file' | 'master' | 'otomatis'; }
 export interface OrderLine { orderId: string; createdAt: string; sku: string; product: string; variation: string; qty: number; omzet: number; status: string; }
 export interface IncomeLine { orderId: string; released: number; fees: Record<string, number>; }
+export interface ProblemLine { orderId: string; product: string; qty: number; reason: string; status: string; amount: number; }
 export const normSku = (v: unknown) => String(v ?? '').trim().toUpperCase().replace(/\s+/g, '');
 export function parseAmount(v: unknown): number {
   if (typeof v === 'number') return isFinite(v) ? v : 0;
@@ -34,15 +35,54 @@ export function resolveHpp(sku: string, platform: Platform, orderCreatedAt: stri
   if (!chosen) return { hpp: rows[0].hpp, warning: 'Pesanan sebelum riwayat HPP pertama; dipakai HPP terawal' };
   return { hpp: chosen.hpp, warning: '' };
 }
-export function computeMarketplace(input: { platform: Platform; orders: OrderLine[]; income: IncomeLine[]; history: HppHistoryEntry[]; master: Record<string, number>; operasional: number }) {
-  const seenOrder = new Set<string>(); const seenIncome = new Set<string>();
-  let omzet = 0, danaDilepas = 0, hppTotal = 0, qtyTotal = 0, dupOrders = 0, dupIncome = 0;
-  const fees: Record<string, number> = {}; const unmapped = new Map<string, { sku: string; qty: number; omzet: number }>();
+export function computeMarketplace(input: {
+  platform: Platform;
+  ordersPrev?: OrderLine[]; ordersTarget?: OrderLine[]; orders?: OrderLine[];
+  income: IncomeLine[]; returns?: ProblemLine[]; rts?: ProblemLine[];
+  history: HppHistoryEntry[]; master: Record<string, number>; operasional: number;
+}) {
+  // Sesuai tool lama: laba bulan target (H) memakai Pesanan Selesai H-1 + H
+  // yang nomor pesanannya cocok dengan file penghasilan bulan H saja.
+  // Pesanan H-1 yang dananya cair di H ikut; pesanan H belum cair = pending.
+  const tag = (list: OrderLine[] | undefined, src: 'prev' | 'target') =>
+    (list || []).filter(o => !/batal|cancel/i.test(o.status)).map(o => ({ ...o, srcMonth: src }));
+  const targetOrders = tag(input.ordersTarget ?? input.orders, 'target');
+  const prevRaw = tag(input.ordersPrev, 'prev');
+  const lineKey = (o: OrderLine) => [o.orderId, normSku(o.sku), o.product, o.variation || '', o.qty, o.omzet].join('|');
+  const targetKeys = new Set(targetOrders.map(lineKey));
+  let dupOrders = 0;
+  const prevOrders = prevRaw.filter(o => { if (targetKeys.has(lineKey(o))) { dupOrders++; return false; } return true; });
+  const allOrders = [...prevOrders, ...targetOrders];
+  const allOrderIds = new Set(allOrders.map(o => o.orderId));
+
+  const seenIncome = new Set<string>(); let dupIncome = 0, danaDilepas = 0;
+  const fees: Record<string, number> = {}; const incomeIds = new Set<string>();
+  for (const i of input.income) {
+    // Sheet Penghasilan bisa 2 baris per pesanan dengan Total Penghasilan sama.
+    if (seenIncome.has(i.orderId)) { dupIncome++; continue; }
+    seenIncome.add(i.orderId); incomeIds.add(i.orderId); danaDilepas += i.released;
+    for (const [k, v] of Object.entries(i.fees)) fees[k] = (fees[k] || 0) + Math.abs(v);
+  }
+  const hasIncome = input.income.length > 0;
+  const countedRaw = hasIncome ? allOrders.filter(o => incomeIds.has(o.orderId)) : targetOrders;
+  const pendingRaw = hasIncome ? targetOrders.filter(o => !incomeIds.has(o.orderId)) : [];
+  const seenLine = new Set<string>(); const counted: typeof countedRaw = [];
+  for (const o of countedRaw) { const k = lineKey(o); if (seenLine.has(k)) { dupOrders++; continue; } seenLine.add(k); counted.push(o); }
+  const summarize = (list: typeof counted) => ({
+    count: new Set(list.map(o => o.orderId)).size,
+    omzet: list.reduce((s, o) => s + o.omzet, 0),
+    qty: list.reduce((s, o) => s + o.qty, 0),
+  });
+  const prevCounted = summarize(counted.filter(o => o.srcMonth === 'prev'));
+  const targetCounted = summarize(counted.filter(o => o.srcMonth === 'target'));
+  const pending = summarize(pendingRaw);
+  const unmatched = input.income.filter(i => !allOrderIds.has(i.orderId));
+  const unmatchedIds = new Set(unmatched.map(i => i.orderId));
+
+  let omzet = 0, hppTotal = 0, qtyTotal = 0;
+  const unmapped = new Map<string, { sku: string; qty: number; omzet: number }>();
   const warnings: string[] = []; const perSku = new Map<string, any>();
-  for (const o of input.orders) {
-    const lineKey = `${o.orderId}|${normSku(o.sku)}|${o.variation}`;
-    if (seenOrder.has(lineKey)) { dupOrders++; continue; } seenOrder.add(lineKey);
-    if (/batal|cancel/i.test(o.status)) continue;
+  for (const o of counted) {
     omzet += o.omzet; qtyTotal += o.qty;
     const r = resolveHpp(o.sku, input.platform, o.createdAt, input.history, input.master[normSku(o.sku)]);
     if (r.warning && !warnings.includes(r.warning)) warnings.push(r.warning);
@@ -51,13 +91,27 @@ export function computeMarketplace(input: { platform: Platform; orders: OrderLin
     const p = perSku.get(normSku(o.sku)) || { sku: o.sku, product: o.product, qty: 0, omzet: 0, hpp: 0 };
     p.qty += o.qty; p.omzet += o.omzet; p.hpp += lineHpp; perSku.set(normSku(o.sku), p);
   }
-  for (const i of input.income) {
-    if (seenIncome.has(i.orderId)) { dupIncome++; continue; } seenIncome.add(i.orderId);
-    danaDilepas += i.released;
-    for (const [k, v] of Object.entries(i.fees)) fees[k] = (fees[k] || 0) + Math.abs(v);
-  }
+  if (hasIncome && !(input.ordersPrev || []).length)
+    warnings.unshift('File Pesanan Selesai bulan sebelumnya belum diupload — pesanan bulan lalu yang dananya dilepas bulan target tidak ketemu omzet dan HPP-nya, jadi laba bisa terlihat lebih besar dari sebenarnya.');
+  if (!hasIncome) warnings.unshift('File penghasilan bulan target belum diupload — hasil ini estimasi dari pesanan bulan target saja.');
+  if (unmatchedIds.size) warnings.push(`${unmatchedIds.size} pesanan di file penghasilan tidak ketemu di file pesanan H-1/H — cek lagi file pesanan bulan sebelumnya.`);
+  const returns = input.returns || []; const rts = input.rts || [];
   const labaKotor = danaDilepas - hppTotal;
-  return { platform: input.platform, omzet, danaDilepas, fees, totalFees: Object.values(fees).reduce((a, b) => a + b, 0), hppTotal, operasional: input.operasional, labaKotor, labaBersih: labaKotor - input.operasional, qtyTotal, dupOrders, dupIncome, unmapped: [...unmapped.values()], warnings, perSku: [...perSku.values()] };
+  return {
+    platform: input.platform, omzet, danaDilepas, fees,
+    totalFees: Object.values(fees).reduce((a, b) => a + b, 0),
+    hppTotal, operasional: input.operasional, labaKotor,
+    labaBersih: labaKotor - input.operasional, qtyTotal,
+    orderCount: new Set(counted.map(o => o.orderId)).size,
+    prevCounted, targetCounted, pending,
+    pendingOrders: pendingRaw.map(o => ({ orderId: o.orderId, product: o.product, sku: o.sku, qty: o.qty, omzet: o.omzet })),
+    unmatchedCount: unmatchedIds.size,
+    unmatchedDana: unmatched.reduce((s, i) => s + i.released, 0),
+    returns, rts,
+    returTotal: returns.reduce((s, x) => s + x.amount, 0),
+    rtsTotal: rts.reduce((s, x) => s + x.amount, 0),
+    dupOrders, dupIncome, unmapped: [...unmapped.values()], warnings, perSku: [...perSku.values()],
+  };
 }
 
 // ---------- Row parsers (aliases ported from the old finance tool) ----------
@@ -128,6 +182,35 @@ export function rowsToIncome(rows: Record<string, any>[]): IncomeLine[] {
     out.push({ orderId: orderId || `tanpa-nomor-${out.length}`, released, fees });
   }
   return out;
+}
+export function rowsToProblems(rows: Record<string, any>[]): ProblemLine[] {
+  const out: ProblemLine[] = [];
+  for (const row of rows) {
+    const orderId = String(pick(row, ['No. Pesanan', 'Nomor Pesanan', 'Order ID', 'Order Number', 'order_id', 'ID Pesanan']) ?? '').trim();
+    if (!orderId) continue;
+    out.push({
+      orderId,
+      product: String(pick(row, ['Nama Produk', 'Product Name', 'Produk']) ?? '—'),
+      qty: parseAmount(pick(row, ['Jumlah', 'Qty', 'Quantity', 'Jumlah Produk'])) || 1,
+      reason: String(pick(row, ['Alasan Pengembalian', 'Alasan', 'Reason', 'Alasan Retur']) ?? ''),
+      status: String(pick(row, ['Status Pengembalian', 'Status Pengiriman Gagal', 'Status Pesanan', 'Status', 'Order Status']) ?? ''),
+      amount: Math.abs(parseAmount(pick(row, ['Jumlah Pengembalian Dana', 'Dana Dikembalikan', 'Total Pengembalian', 'Jumlah Refund', 'Refund', 'Nilai Produk', 'Jumlah Dana']))),
+    });
+  }
+  return out;
+}
+// Klasifikasi isi ZIP Pengembalian/Pembatalan Shopee (dari tool lama):
+// dikenali dari nama file, bila tidak jelas dari header kolomnya.
+export function classifyProblemFile(name: string, headers: string[]): 'returns' | 'rts' | 'cancel' | null {
+  const n = String(name || '').split(/[\\/]/).pop()!.toLowerCase();
+  if (/failed|gagal|rts/.test(n)) return 'rts';
+  if (/return|refund|pengembalian/.test(n)) return 'returns';
+  if (/cancel|batal/.test(n)) return 'cancel';
+  const j = headers.join('|').toLowerCase();
+  if (j.includes('status pengiriman gagal') || j.includes('gagal kirim') || j.includes('failed delivery')) return 'rts';
+  if (j.includes('pengembalian') || j.includes('refund')) return 'returns';
+  if (j.includes('pembatalan') || j.includes('cancel')) return 'cancel';
+  return null;
 }
 export function rowsToHppHistory(rows: Record<string, any>[], defaultPlatform: Platform | 'semua'): HppHistoryEntry[] {
   const out: HppHistoryEntry[] = [];
