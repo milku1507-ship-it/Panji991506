@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Trash2, Calendar, ShoppingBag, CreditCard, ChevronDown, ChevronUp, Package, Zap, Edit2, X, Wallet, PiggyBank, FileSpreadsheet } from 'lucide-react';
+import { Plus, Search, Filter, ArrowUpRight, ArrowDownLeft, Trash2, Calendar, ShoppingBag, CreditCard, ChevronDown, ChevronUp, Package, Zap, Edit2, X, Wallet, PiggyBank } from 'lucide-react';
 import QuickEntryDialog, { QuickEntryFields } from './QuickEntryDialog';
 import { Transaction, Product, PenjualanDetail, Variant, Ingredient, AdditionalFee, Dompet, KategoriArusKas } from '../types';
 import { cn } from '@/lib/utils';
@@ -1166,16 +1166,6 @@ export default function TransactionManager({ user, transactions, setTransactions
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setIsShopeeAuditOpen(true)}
-            className="rounded-2xl border border-emerald-200 shadow-sm bg-white font-bold gap-2 text-emerald-800 hover:bg-emerald-50 hover:border-emerald-300 transition-all active:scale-95"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-            Keuangan Marketplace
-          </Button>
-
           <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
           <PopoverTrigger
             render={
@@ -1299,17 +1289,6 @@ export default function TransactionManager({ user, transactions, setTransactions
               </Button>
             ) : (
               <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  onClick={() => setIsShopeeAuditOpen(true)}
-                  size="sm"
-                  variant="outline"
-                  className="rounded-2xl gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-bold shadow-sm"
-                  title="Keuangan Marketplace & Shopee Audit Engine"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                  Keuangan Marketplace
-                </Button>
                 <Button
                   onClick={() => setQuickEntryOpen(true)}
                   size="sm"
