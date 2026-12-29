@@ -16,6 +16,8 @@ import { User } from 'firebase/auth';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import PasteHppDialog, { ParsedHppResult } from './PasteHppDialog';
+import HppHistoryManager from './HppHistoryManager';
+import { hppMurniVariant, HppHistoryEntry } from '../lib/marketplaceFinance';
 import {
   Dialog,
   DialogClose,
@@ -661,6 +663,28 @@ function VariantPricingInputs({
   );
 }
 
+  // Perubahan rincian di halaman HPP dicatat otomatis sebagai riwayat:
+  // pesanan sebelum jam simpan tetap pakai HPP lama, sesudahnya HPP baru.
+  // Gagal mencatat tidak boleh menggagalkan simpan HPP itu sendiri.
+  const recordHppHistoryIfChanged = async (oldVariant: any, newVariant: any) => {
+    if (!user || !oldVariant || !newVariant) return;
+    const sku = String(newVariant.sku || '').trim();
+    if (!sku) return;
+    const oldHpp = hppMurniVariant(oldVariant);
+    const newHpp = hppMurniVariant(newVariant);
+    if (!newHpp || Math.abs(newHpp - oldHpp) < 0.5) return;
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const berlakuSejak = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const entry: HppHistoryEntry = { sku, platform: 'semua', hpp: Math.round(newHpp), berlakuSejak, sumber: 'otomatis' };
+    const id = `${entry.platform}-${entry.sku}-${berlakuSejak}`.replace(/[^a-zA-Z0-9-]/g, '_');
+    try {
+      await setDoc(doc(db, `users/${user.uid}/hpp_history/${id}`), sanitizeData(entry));
+    } catch (err) {
+      console.error('[HPPManager] Gagal mencatat riwayat perubahan HPP:', err);
+    }
+  };
+
   // Variant CRUD
   const handleSaveVariant = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -750,6 +774,11 @@ function VariantPricingInputs({
           try {
             console.log("[HPPManager] Syncing variant to Firestore...");
             await setDoc(doc(db, `users/${user.uid}/hpp/${selectedProductId}`), sanitizeData(updatedProduct));
+            if (editingVariant) {
+              await recordHppHistoryIfChanged(
+                product.varian.find(v => v.id === editingVariant.id),
+                updatedVarian.find((v: any) => v.id === editingVariant.id));
+            }
           } catch (err) {
             console.error("[HPPManager] Background sync variant error:", err);
           }
@@ -1509,6 +1538,8 @@ function VariantPricingInputs({
           try {
             console.log("[HPPManager] Syncing HPP data to Firestore...");
             await setDoc(doc(db, `users/${user.uid}/hpp/${selectedProductId}`), sanitizeData(updatedProduct));
+            await recordHppHistoryIfChanged(
+              product.varian.find(v => v.id === activeHppVariant.id), activeHppVariant);
           } catch (err) {
             console.error("[HPPManager] Background sync HPP error:", err);
           }
@@ -1652,6 +1683,8 @@ function VariantPricingInputs({
       </div>
 
       {renderBreadcrumbs()}
+
+      {view === 'products' && <HppHistoryManager user={user} />}
 
       {/* VIEW: PRODUCTS */}
       {view === 'products' && (

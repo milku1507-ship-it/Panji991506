@@ -530,7 +530,7 @@ export default function TransactionManager({ user, transactions, setTransactions
   // Keuangan Marketplace: laba = dana dilepas - HPP murni - operasional.
   // Fee marketplace sudah terpotong di dana dilepas: ditampilkan saja,
   // TIDAK ditulis sebagai pengeluaran (dulu admin terhitung dobel di kas).
-  const handleCommitMarketplace = async ({ platform, periode, result, history }: MarketplaceCommit) => {
+  const handleCommitMarketplace = async ({ platform, periode, result }: MarketplaceCommit) => {
     if (!user) return;
     const label = PLATFORM_LABEL[platform];
     const txDate = `${periode}-01`;
@@ -552,12 +552,6 @@ export default function TransactionManager({ user, transactions, setTransactions
       }
       await setDoc(doc(db, `users/${user.uid}/keuangan_marketplace/${platform}-${periode}`),
         sanitizeData({ platform, periode, ...result, savedAt: new Date().toISOString() }));
-      const batch = writeBatch(db);
-      for (const h of history) {
-        const id = `${h.platform}-${h.sku}-${h.berlakuSejak || 'awal'}`.replace(/[^a-zA-Z0-9-]/g, '_');
-        batch.set(doc(db, `users/${user.uid}/hpp_history/${id}`), sanitizeData(h));
-      }
-      await batch.commit();
       if (onSuccess) onSuccess();
     } finally { setIsSaving(false); }
   };

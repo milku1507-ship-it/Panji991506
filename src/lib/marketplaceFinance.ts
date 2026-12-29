@@ -2,7 +2,7 @@
 // Rules: laba = danaDilepas - HPP murni - operasional. Marketplace fees are
 // reported only, never subtracted again (dana dilepas is already net).
 export type Platform = 'shopee' | 'tiktok' | 'lazada';
-export interface HppHistoryEntry { sku: string; platform: Platform | 'semua'; hpp: number; berlakuSejak: string; /* ISO datetime, '' = sejak awal */ sumber: 'manual' | 'file' | 'master'; }
+export interface HppHistoryEntry { sku: string; platform: Platform | 'semua'; hpp: number; berlakuSejak: string; /* ISO datetime, '' = sejak awal */ sumber: 'manual' | 'file' | 'master' | 'otomatis'; }
 export interface OrderLine { orderId: string; createdAt: string; sku: string; product: string; variation: string; qty: number; omzet: number; status: string; }
 export interface IncomeLine { orderId: string; released: number; fees: Record<string, number>; }
 export const normSku = (v: unknown) => String(v ?? '').trim().toUpperCase().replace(/\s+/g, '');

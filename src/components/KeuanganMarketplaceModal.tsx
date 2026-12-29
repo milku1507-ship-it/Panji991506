@@ -7,18 +7,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { FileSpreadsheet, Calculator, Save, Download, Plus, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
+import { FileSpreadsheet, Calculator, Save, Download, AlertTriangle } from 'lucide-react';
 import { db, collection, getDocs } from '../lib/firebase';
 import { formatCurrency } from '../lib/formatUtils';
 import {
   Platform, PLATFORM_LABEL, HppHistoryEntry, OrderLine, IncomeLine,
-  computeMarketplace, rowsToOrders, rowsToIncome, rowsToHppHistory,
+  computeMarketplace, rowsToOrders, rowsToIncome,
   masterHppFromProducts, parseAmount,
 } from '../lib/marketplaceFinance';
 
 export interface MarketplaceCommit {
   platform: Platform; periode: string; result: ReturnType<typeof computeMarketplace>;
-  history: HppHistoryEntry[];
 }
 
 interface Props {
@@ -59,8 +58,6 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
   const [history, setHistory] = React.useState<HppHistoryEntry[]>([]);
   const [result, setResult] = React.useState<ReturnType<typeof computeMarketplace> | null>(null);
   const [saving, setSaving] = React.useState(false);
-  const [manual, setManual] = React.useState({ sku: '', hpp: '', berlakuSejak: '' });
-  const [showAdvanced, setShowAdvanced] = React.useState(false);
 
   React.useEffect(() => {
     if (!isOpen || !user) return;
@@ -72,16 +69,12 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
     })();
   }, [isOpen, user]);
 
-  const onFile = async (kind: 'orders' | 'income' | 'hpp', file?: File) => {
+  const onFile = async (kind: 'orders' | 'income', file?: File) => {
     if (!file) return;
     try {
       const rows = await readRows(file);
       if (kind === 'orders') { const o = rowsToOrders(rows); setOrders(o); toast.success(`${o.length} baris pesanan terbaca`); }
       if (kind === 'income') { const i = rowsToIncome(rows); setIncome(i); toast.success(`${i.length} baris penghasilan terbaca`); }
-      if (kind === 'hpp') {
-        const h = rowsToHppHistory(rows, platform);
-        setHistory(prev => [...prev, ...h]); toast.success(`${h.length} riwayat HPP terbaca`);
-      }
       setResult(null);
     } catch (e) { toast.error('File tidak terbaca. Pastikan Excel/CSV/ZIP dari Seller Center.'); }
   };
@@ -93,13 +86,6 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
       master: masterHppFromProducts(products),
       operasional: parseAmount(operasional),
     }));
-  };
-
-  const tambahManual = () => {
-    const hpp = parseAmount(manual.hpp);
-    if (!manual.sku.trim() || !hpp) { toast.error('Isi SKU dan HPP.'); return; }
-    setHistory(prev => [...prev, { sku: manual.sku.trim(), platform, hpp, berlakuSejak: manual.berlakuSejak, sumber: 'manual' }]);
-    setManual({ sku: '', hpp: '', berlakuSejak: '' }); setResult(null);
   };
 
   const exportExcel = () => {
@@ -122,7 +108,7 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
   const simpan = async () => {
     if (!result) return;
     setSaving(true);
-    try { await onCommit({ platform, periode, result, history }); toast.success('Hasil tersimpan'); onClose(); }
+    try { await onCommit({ platform, periode, result }); toast.success('Hasil tersimpan'); onClose(); }
     catch { toast.error('Gagal menyimpan, coba lagi.'); }
     finally { setSaving(false); }
   };
@@ -136,7 +122,7 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
           <DialogTitle className="flex items-center gap-2"><FileSpreadsheet className="w-5 h-5 text-emerald-600" /> Keuangan Marketplace</DialogTitle>
           <DialogDescription>
             Laba = dana dilepas − HPP murni − operasional. Fee marketplace sudah terpotong di dana dilepas, jadi hanya ditampilkan, tidak dikurang lagi.
-            HPP otomatis dari menu HPP aplikasi (tanpa pajak/fee marketplace), tidak perlu diinput ulang.
+            HPP otomatis dari halaman HPP (tanpa pajak/fee marketplace), tidak perlu diinput ulang. Perubahan HPP diatur hanya di halaman HPP.
           </DialogDescription>
         </DialogHeader>
 
@@ -156,28 +142,6 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
           <div><Label>File Penghasilan / Dana Dilepas</Label>
             <Input type="file" accept=".xlsx,.xls,.csv,.zip" className="rounded-xl" onChange={e => onFile('income', e.target.files?.[0])} />
             {income.length > 0 && <Badge variant="secondary" className="mt-1">{income.length} baris penghasilan</Badge>}</div>
-        </div>
-
-        <div className="rounded-2xl border p-3 space-y-2">
-          <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setShowAdvanced(v => !v)} aria-expanded={showAdvanced}>
-            <span className="font-bold text-sm">Lanjutan: Riwayat Perubahan HPP ({history.length})</span>
-            {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-          <p className="text-xs text-gray-500">HPP otomatis dari menu HPP aplikasi. Riwayat ini opsional, hanya untuk perubahan HPP di tengah bulan atau SKU yang HPP-nya beda antar platform.</p>
-          {showAdvanced && (<>
-          <p className="text-xs text-gray-500">Berlaku per platform, dicocokkan ke tanggal+jam pesanan dibuat.</p>
-          <div className="grid grid-cols-4 gap-2">
-            <Input placeholder="SKU" value={manual.sku} onChange={e => setManual({ ...manual, sku: e.target.value })} className="rounded-xl" />
-            <Input placeholder="HPP baru" inputMode="numeric" value={manual.hpp} onChange={e => setManual({ ...manual, hpp: e.target.value })} className="rounded-xl" />
-            <Input type="datetime-local" value={manual.berlakuSejak} onChange={e => setManual({ ...manual, berlakuSejak: e.target.value })} className="rounded-xl" />
-            <Button type="button" variant="outline" className="rounded-xl font-bold" onClick={tambahManual}><Plus className="w-4 h-4" /> Manual</Button>
-          </div>
-          <div><Label>atau upload file riwayat HPP (kolom SKU, HPP, Tanggal Berlaku, Platform)</Label>
-            <Input type="file" accept=".xlsx,.xls,.csv,.zip" className="rounded-xl" onChange={e => onFile('hpp', e.target.files?.[0])} /></div>
-          {history.slice(-6).map((h, i) => (
-            <p key={i} className="text-xs text-gray-500">{h.sku} · {h.platform} · {rp(h.hpp)} · berlaku {h.berlakuSejak ? h.berlakuSejak.replace('T', ' ') : 'sejak awal'} ({h.sumber})</p>
-          ))}
-          </>)}
         </div>
 
         <Button type="button" className="rounded-2xl font-bold" onClick={hitung}><Calculator className="w-4 h-4" /> Hitung</Button>
@@ -202,7 +166,7 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
               <Button type="button" variant="outline" className="rounded-2xl font-bold" onClick={exportExcel}><Download className="w-4 h-4" /> Export Excel</Button>
               <Button type="button" className="rounded-2xl font-bold" disabled={saving} onClick={simpan}><Save className="w-4 h-4" /> {saving ? 'Menyimpan…' : 'Simpan Hasil'}</Button>
             </div>
-            <p className="text-xs text-gray-400">Simpan menulis ringkasan ke Transaksi (dana dilepas sebagai pemasukan, operasional sebagai pengeluaran) sehingga ikut Laporan, dan menyimpan hasil per bulan + riwayat HPP ke akunmu.</p>
+            <p className="text-xs text-gray-400">Simpan menulis ringkasan ke Transaksi (dana dilepas sebagai pemasukan, operasional sebagai pengeluaran) sehingga ikut Laporan, dan menyimpan hasil per bulan ke akunmu.</p>
           </div>
         )}
       </DialogContent>
