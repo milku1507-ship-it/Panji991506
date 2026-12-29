@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { FileSpreadsheet, Calculator, Save, Download, Plus, AlertTriangle } from 'lucide-react';
+import { FileSpreadsheet, Calculator, Save, Download, Plus, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import { db, collection, getDocs } from '../lib/firebase';
 import { formatCurrency } from '../lib/formatUtils';
 import {
@@ -60,6 +60,7 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
   const [result, setResult] = React.useState<ReturnType<typeof computeMarketplace> | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [manual, setManual] = React.useState({ sku: '', hpp: '', berlakuSejak: '' });
+  const [showAdvanced, setShowAdvanced] = React.useState(false);
 
   React.useEffect(() => {
     if (!isOpen || !user) return;
@@ -135,7 +136,7 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
           <DialogTitle className="flex items-center gap-2"><FileSpreadsheet className="w-5 h-5 text-emerald-600" /> Keuangan Marketplace</DialogTitle>
           <DialogDescription>
             Laba = dana dilepas − HPP murni − operasional. Fee marketplace sudah terpotong di dana dilepas, jadi hanya ditampilkan, tidak dikurang lagi.
-            HPP satu sumber dari menu HPP (tanpa pajak/fee marketplace), mengikuti riwayat tanggal+jam berlaku.
+            HPP otomatis dari menu HPP aplikasi (tanpa pajak/fee marketplace), tidak perlu diinput ulang.
           </DialogDescription>
         </DialogHeader>
 
@@ -158,7 +159,13 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
         </div>
 
         <div className="rounded-2xl border p-3 space-y-2">
-          <p className="font-bold text-sm">Riwayat Perubahan HPP ({history.length}) — berlaku per platform, dicocokkan ke tanggal+jam pesanan dibuat</p>
+          <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setShowAdvanced(v => !v)} aria-expanded={showAdvanced}>
+            <span className="font-bold text-sm">Lanjutan: Riwayat Perubahan HPP ({history.length})</span>
+            {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+          <p className="text-xs text-gray-500">HPP otomatis dari menu HPP aplikasi. Riwayat ini opsional, hanya untuk perubahan HPP di tengah bulan atau SKU yang HPP-nya beda antar platform.</p>
+          {showAdvanced && (<>
+          <p className="text-xs text-gray-500">Berlaku per platform, dicocokkan ke tanggal+jam pesanan dibuat.</p>
           <div className="grid grid-cols-4 gap-2">
             <Input placeholder="SKU" value={manual.sku} onChange={e => setManual({ ...manual, sku: e.target.value })} className="rounded-xl" />
             <Input placeholder="HPP baru" inputMode="numeric" value={manual.hpp} onChange={e => setManual({ ...manual, hpp: e.target.value })} className="rounded-xl" />
@@ -170,6 +177,7 @@ export default function KeuanganMarketplaceModal({ isOpen, onClose, user, produc
           {history.slice(-6).map((h, i) => (
             <p key={i} className="text-xs text-gray-500">{h.sku} · {h.platform} · {rp(h.hpp)} · berlaku {h.berlakuSejak ? h.berlakuSejak.replace('T', ' ') : 'sejak awal'} ({h.sumber})</p>
           ))}
+          </>)}
         </div>
 
         <Button type="button" className="rounded-2xl font-bold" onClick={hitung}><Calculator className="w-4 h-4" /> Hitung</Button>
