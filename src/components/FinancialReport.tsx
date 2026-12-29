@@ -10,7 +10,7 @@ import { Download, TrendingUp, TrendingDown, PieChart as PieIcon, BarChart as Ba
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 import { Transaction, Product, Variant, HppMaterial, Dompet } from '../types';
 import { User } from '../lib/firebase';
-import ShopeeAuditReportWidget from './ShopeeAuditReportWidget';
+import KeuanganMarketplaceReportWidget from './KeuanganMarketplaceReportWidget';
 import { CATEGORIES_LIST } from '../constants/data';
 import { cn } from '@/lib/utils';
 import { formatCompactNumber, formatCurrency, getTxNominal } from '../lib/formatUtils';
@@ -623,7 +623,7 @@ export default function FinancialReport({ transactions, products, dompets = [], 
         </div>
 
         {/* Shopee Automated Financial & Loss Audit Engine */}
-        <ShopeeAuditReportWidget user={user} />
+        <KeuanganMarketplaceReportWidget user={user} />
 
         {/* Product Performance Section */}
         <Card className="border-none shadow-sm rounded-3xl bg-white">
